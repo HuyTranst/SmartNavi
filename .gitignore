@@ -1,0 +1,30 @@
+# Xcode & macOS
+.DS_Store
+*.xcuserstate
+xcuserdata/
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+*.xcodeproj/project.xcworkspace/xcuserdata/
+DerivedData/
+build/
+*.ipa
+*.dSYM.zip
+*.dSYM
+*.mobileprovision
+*.p12
+*.cer
+
+# Generated Xcode project (regenerated via XcodeGen on CI/macOS)
+SmartNavi.xcodeproj/
+
+# Swift Package Manager
+.build/
+.swiftpm/
+Package.resolved
+
+# Secrets & Environment
+.env
+.env.*
+Secrets.plist
+APIKeys.plist
+Config.xcconfig

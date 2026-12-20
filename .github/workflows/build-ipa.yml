@@ -1,0 +1,172 @@
+name: Build SMART NAVI TrollStore IPA
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: "Tạo GitHub Release kèm file SMARTNAVI-TrollStore.ipa"
+        required: false
+        default: true
+        type: boolean
+      version:
+        description: "Phiên bản phát hành (VD: 1.0.0)"
+        required: false
+        default: "1.0.0"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-trollstore-ipa:
+    name: Build iOS & watchOS + Package TrollStore IPA
+    runs-on: macos-15
+
+    env:
+      APP_VERSION: ${{ github.event.inputs.version || '1.0.0' }}
+      BUILD_NUMBER: ${{ github.run_number }}
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Select Xcode & install XcodeGen
+        run: |
+          xcodebuild -version
+          brew install xcodegen
+
+      - name: Generate Xcode Project with Build Number
+        run: |
+          sed -i '' "s/MARKETING_VERSION: \".*\"/MARKETING_VERSION: \"${APP_VERSION}\"/" project.yml
+          sed -i '' "s/CURRENT_PROJECT_VERSION: \".*\"/CURRENT_PROJECT_VERSION: \"${BUILD_NUMBER}\"/" project.yml
+          xcodegen generate
+          ls -la SmartNavi.xcodeproj
+
+      - name: Run Unit Tests (iOS Simulator)
+        run: |
+          DEST=$(xcrun simctl list devices available | grep -m 1 "iPhone" | sed -E 's/.*\(([0-9A-F-]+)\).*/\1/')
+          echo "Using Simulator ID: $DEST"
+          xcodebuild test \
+            -project SmartNavi.xcodeproj \
+            -scheme SmartNavi \
+            -destination "platform=iOS Simulator,id=$DEST" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Build SmartNavi iOS Release (Unsigned for TrollStore)
+        run: |
+          xcodebuild build \
+            -project SmartNavi.xcodeproj \
+            -scheme SmartNavi \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM=""
+
+      - name: Verify SmartNaviWatch (watchOS) Compilation
+        run: |
+          xcodebuild build \
+            -project SmartNavi.xcodeproj \
+            -scheme SmartNaviWatch \
+            -configuration Release \
+            -sdk watchos \
+            -derivedDataPath build/DerivedDataWatch \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM=""
+
+      - name: Package & Ad-Hoc Sign SMARTNAVI-TrollStore.ipa
+        run: |
+          set -e
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/SmartNavi.app"
+          test -d "$APP_PATH"
+
+          rm -rf build/Payload SMARTNAVI-TrollStore.ipa
+          mkdir -p build/Payload
+          cp -R "$APP_PATH" build/Payload/SmartNavi.app
+
+          # Ký Ad-Hoc cho App Extension (Widget / Live Activity) trước
+          if [ -d "build/Payload/SmartNavi.app/PlugIns" ]; then
+            for APPEX in build/Payload/SmartNavi.app/PlugIns/*.appex; do
+              if [ -d "$APPEX" ]; then
+                echo "Ad-hoc signing extension: $APPEX"
+                codesign --force --sign - \
+                  --entitlements SmartNaviWidgets/SmartNaviWidgets.entitlements \
+                  --timestamp=none \
+                  "$APPEX"
+              fi
+            done
+          fi
+
+          # Ký Ad-Hoc cho ứng dụng chính SmartNavi.app với entitlements tối thiểu chuẩn TrollStore
+          echo "Ad-hoc signing SmartNavi.app..."
+          codesign --force --sign - \
+            --entitlements SmartNavi/Resources/SmartNavi.entitlements \
+            --timestamp=none \
+            build/Payload/SmartNavi.app
+
+          # Kiểm tra cấu trúc bắt buộc trước khi đóng gói
+          echo "=== Kiểm tra Info.plist & Entitlements ==="
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" build/Payload/SmartNavi.app/Info.plist
+          /usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" build/Payload/SmartNavi.app/Info.plist
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" build/Payload/SmartNavi.app/Info.plist
+          /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" build/Payload/SmartNavi.app/Info.plist
+          /usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" build/Payload/SmartNavi.app/Info.plist
+          codesign -dvv build/Payload/SmartNavi.app 2>&1 || true
+          codesign -d --entitlements :- build/Payload/SmartNavi.app 2>&1 || true
+
+          # Đóng gói IPA chuẩn Payload/SmartNavi.app
+          cd build
+          zip -r -9 ../SMARTNAVI-TrollStore.ipa Payload
+          cd ..
+
+          echo "=== Kiểm tra file IPA ==="
+          ls -lh SMARTNAVI-TrollStore.ipa
+          unzip -l SMARTNAVI-TrollStore.ipa | head -n 40
+
+      - name: Upload SMARTNAVI-TrollStore.ipa Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SMARTNAVI-TrollStore-v${{ env.APP_VERSION }}-build${{ env.BUILD_NUMBER }}
+          path: |
+            SMARTNAVI-TrollStore.ipa
+            README.md
+            INSTALL-TROLLSTORE.md
+            CHANGELOG.md
+          retention-days: 90
+
+      - name: Create GitHub Release (SMART NAVI iOS)
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'push' || github.event.inputs.create_release == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.APP_VERSION }}-b${{ env.BUILD_NUMBER }}
+          name: "SMART NAVI iOS v${{ env.APP_VERSION }} (Build ${{ env.BUILD_NUMBER }})"
+          body: |
+            ## SMART NAVI iOS — Bản phát hành tự động cho TrollStore
+
+            - **Phiên bản:** v${{ env.APP_VERSION }} (Build ${{ env.BUILD_NUMBER }})
+            - **iOS Deployment Target:** iOS 16.0+
+            - **Đóng gói:** Ad-hoc signed IPA tương thích TrollStore (không cần Apple Developer trả phí)
+            - **Tính năng nổi bật:**
+              - Dẫn đường GPS thời gian thực tại Việt Nam (hỗ trợ **Xe máy**, Ô tô, Xe đạp, Đi bộ qua Valhalla OpenStreetMap)
+              - **Cảnh báo Camera Phạt Nguội** do người dùng tự ghim & lưu trên máy (báo giọng nói tiếng Việt + rung iPhone + gửi rung Apple Watch trước 200m)
+              - Bản đồ OpenStreetMap chi tiết VN, chế độ 2D/3D, xoay theo hướng di chuyển, tải bản đồ Offline theo tỉnh/thành phố
+              - Giọng nói tiếng Việt `AVSpeechSynthesizer` hoạt động khi khóa màn hình
+              - Hỗ trợ Widget & Live Activities / Dynamic Island (iOS 16.1+)
+
+            Xem chi tiết hướng dẫn cài đặt trong file `INSTALL-TROLLSTORE.md`.
+          files: |
+            SMARTNAVI-TrollStore.ipa
+            README.md
+            INSTALL-TROLLSTORE.md
+            CHANGELOG.md
+          draft: false
+          prerelease: false
