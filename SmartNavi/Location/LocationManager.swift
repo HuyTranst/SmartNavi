@@ -109,16 +109,16 @@ final class LocationManager: NSObject, ObservableObject {
         lastGeocodeLocation = location
 
         geocoder.reverseGeocodeLocation(location) { [weak self] placemarks, _ in
+            guard let placemark = placemarks?.first else { return }
+            let components = [
+                placemark.thoroughfare,
+                placemark.subLocality,
+                placemark.locality
+            ].compactMap { $0 }.filter { !$0.isEmpty }
+            guard !components.isEmpty else { return }
+            let street = components.joined(separator: ", ")
             Task { @MainActor [weak self] in
-                guard let self, let placemark = placemarks?.first else { return }
-                let components = [
-                    placemark.thoroughfare,
-                    placemark.subLocality,
-                    placemark.locality
-                ].compactMap { $0 }.filter { !$0.isEmpty }
-                if !components.isEmpty {
-                    self.currentStreetName = components.joined(separator: ", ")
-                }
+                self?.currentStreetName = street
             }
         }
     }
@@ -175,11 +175,11 @@ extension LocationManager: CLLocationManagerDelegate {
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
         guard newHeading.headingAccuracy >= 0 else { return }
+        let headingValue = newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading
         Task { @MainActor [weak self] in
             guard let self else { return }
-            self.currentHeading = newHeading
             if self.speedKmh < 3.0 {
-                self.course = newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading
+                self.course = headingValue
             }
         }
     }

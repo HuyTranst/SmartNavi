@@ -10,7 +10,7 @@ final class SmartMapAnnotation: NSObject, MKAnnotation {
         case maneuver(RouteManeuver)
     }
 
-    dynamic var coordinate: CLLocationCoordinate2D
+    @objc dynamic var coordinate: CLLocationCoordinate2D
     var title: String?
     var subtitle: String?
     let kind: Kind
@@ -287,8 +287,9 @@ struct SmartMapView: UIViewRepresentable {
 
         @objc func handleUserPan(_ gesture: UIPanGestureRecognizer) {
             if gesture.state == .began {
+                let service = parent.mapService
                 Task { @MainActor in
-                    parent.mapService.isFollowingUser = false
+                    service.isFollowingUser = false
                 }
             }
         }

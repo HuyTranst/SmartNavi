@@ -145,16 +145,16 @@ final class WatchConnectivityManager: NSObject, ObservableObject {
         lastSyncDate = Date()
     }
 
-    private func refreshSessionState(_ session: WCSession) {
-        isPaired = session.isPaired
-        isWatchAppInstalled = session.isWatchAppInstalled
-        isReachable = session.isReachable
+    private func refreshSessionState(isPaired: Bool, isWatchAppInstalled: Bool, isReachable: Bool) {
+        self.isPaired = isPaired
+        self.isWatchAppInstalled = isWatchAppInstalled
+        self.isReachable = isReachable
 
-        if !session.isPaired {
+        if !isPaired {
             statusMessage = "Chưa ghép nối Apple Watch với iPhone này."
-        } else if !session.isWatchAppInstalled {
+        } else if !isWatchAppInstalled {
             statusMessage = "Đã ghép nối Apple Watch, nhưng chưa cài ứng dụng SMART NAVI trên đồng hồ. (Lưu ý: TrollStore không hỗ trợ cài app watchOS trực tiếp — cần ký bằng Xcode/Apple Developer để cài lên Watch)."
-        } else if session.isReachable {
+        } else if isReachable {
             statusMessage = "Đã kết nối trực tiếp với Apple Watch."
         } else {
             statusMessage = "Apple Watch đã ghép nối (đồng bộ nền qua ApplicationContext)."
@@ -164,8 +164,11 @@ final class WatchConnectivityManager: NSObject, ObservableObject {
 
 extension WatchConnectivityManager: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
+        let paired = session.isPaired
+        let installed = session.isWatchAppInstalled
+        let reachable = session.isReachable
         Task { @MainActor [weak self] in
-            self?.refreshSessionState(session)
+            self?.refreshSessionState(isPaired: paired, isWatchAppInstalled: installed, isReachable: reachable)
         }
     }
 
@@ -176,14 +179,20 @@ extension WatchConnectivityManager: WCSessionDelegate {
     }
 
     nonisolated func sessionWatchStateDidChange(_ session: WCSession) {
+        let paired = session.isPaired
+        let installed = session.isWatchAppInstalled
+        let reachable = session.isReachable
         Task { @MainActor [weak self] in
-            self?.refreshSessionState(session)
+            self?.refreshSessionState(isPaired: paired, isWatchAppInstalled: installed, isReachable: reachable)
         }
     }
 
     nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
+        let paired = session.isPaired
+        let installed = session.isWatchAppInstalled
+        let reachable = session.isReachable
         Task { @MainActor [weak self] in
-            self?.refreshSessionState(session)
+            self?.refreshSessionState(isPaired: paired, isWatchAppInstalled: installed, isReachable: reachable)
         }
     }
 }
